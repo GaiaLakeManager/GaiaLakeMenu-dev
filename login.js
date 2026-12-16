@@ -43,8 +43,9 @@ function glDevice(){                                // random id of this browser
 async function glCall(action, d){                   // -> { ok, guest | error, reason }
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
   try{
-    const r = await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:action, name:d.name, phone:d.phone, code:d.code, did:glDevice() }), signal:c.signal });
-    return await r.json();
+    const r = await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:action, name:d.name, phone:d.phone, code:d.code, did:glDevice(), env:(CONFIG.ENV_LABEL ? 'dev' : 'live') }), signal:c.signal });
+    const j = await r.json(); if (j && j.killed && typeof showNotFound === 'function') showNotFound();
+    return j;
   }catch(e){ return { ok:false, network:true, error:'Couldn\u2019t reach the server. Please check your connection and try again.' }; }
   finally{ clearTimeout(t); }
 }

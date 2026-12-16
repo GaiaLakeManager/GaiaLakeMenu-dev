@@ -4,9 +4,20 @@
 function out(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 function reject(msg){ return out({ ok:false, reject:true, error:msg }); }
 function doGet(){ return out({ ok:true, service:'gaia-lake-orders' }); }
+function killFlags(P){                                                     // v3.1.1 stop switch: { live:bool, dev:bool } from the menu file (cached 20 s)
+  const cache = CacheService.getScriptCache(), c = cache.get('killflags');
+  if (c){ try{ return JSON.parse(c); }catch(e){} }
+  let k = { live:false, dev:false };
+  try{
+    const m = JSON.parse(DriveApp.getFileById(P.getProperty('MENU_FILE_ID')).getBlob().getDataAsString()), x = (m.settings || {}).kill || {};
+    k = { live:!!(x.live && x.live.on), dev:!!(x.dev && x.dev.on) };
+  }catch(err){ return k; }                                                 // cannot read the menu file: do not block (ordering needs it anyway)
+  cache.put('killflags', JSON.stringify(k), 20); return k;
+}
 function doPost(e){
   try{
     const P = PropertiesService.getScriptProperties(), o = JSON.parse(e.postData.contents);
+    if (killFlags(P)[o.env === 'dev' ? 'dev' : 'live']) return out({ ok:false, reject:true, killed:true, error:'404 – Page not found. The page you are looking for could not be found. It may have been moved or removed.' });   // v3.1.1 stop switch
     if (o.action === 'myorders') return myOrders(o, P);                    // v3.1.0 guest order history
     if (o.action === 'login' || o.action === 'check') return guestLogin(o, P);   // v3.0 guest login (separate from ordering)
     if (o.website) return out({ ok:true, id:o.id });                       // hidden trap field filled = bot; pretend success

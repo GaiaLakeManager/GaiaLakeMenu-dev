@@ -1,5 +1,11 @@
 # Gaia Lake Menu — What's New
 
+## v3.1.1 — 16 Dec 2026
+- **Kill switch.** The Dashboard now starts with two **KILL SWITCH** cards: one for the **Live menu and the backup site**, one for the **Dev copy**. Turning one **ON** (confirmation asked) makes that menu show only "404 – Page not found. The page you are looking for could not be found. It may have been moved or removed." Guests cannot see the menu, log in, order or open My orders, and the ordering server refuses them too. This admin panel keeps working.
+- **Admin banner.** While a switch is ON, every admin page shows a red banner with what is stopped, who turned it on and when, and how to revert it (Dashboard, KILL SWITCH card, **Turn OFF**). Only signed-in admins can see or change it.
+- Every admin save now keeps the switch exactly as it is on Drive, so an old admin tab can never switch it back by accident.
+- Needs the new **Code.gs** deployed (Deploy, Manage deployments, Edit, New version). The R1 link-preview picture now points to the R1 repository.
+
 ## v3.1.0 — 16 Nov 2026
 - **My orders (guests).** A new **My orders** button next to Log out shows the guest's own previous orders, one card per meal (Breakfast, Lunch, Dinner or a specific time) sorted by date and time. Each card shows the dishes with small photos, quantities, prices, order number, time placed and the guest's note, and is labelled **Completed** once staff mark it served, otherwise **Pending**. Guests on a group code can all see the group's orders. Only orders placed after this update are listed. Access ends with the login code.
 - **Served per meal (staff).** In Admin → Orders each meal of a Pending order has its own **Mark served** button. The order becomes Served when its last meal is served. The existing Served button still marks every meal at once.

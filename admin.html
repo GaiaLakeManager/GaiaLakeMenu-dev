@@ -21,6 +21,21 @@ or redistribution is strictly prohibited.
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script>try{var _m=localStorage.getItem('gl-admin-mode');if(_m)document.documentElement.setAttribute('data-theme',_m);}catch(e){}</script>
 <link rel="stylesheet" href="style.css">
+<style>
+/* v3.1.1 stop switch */
+.kill-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:14px;}
+.kill-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;}
+.kill-card .label{font-size:.78rem;color:var(--ink-soft);font-weight:700;}
+.kill-state{display:flex;align-items:center;gap:8px;font-weight:800;margin:6px 0 2px;}
+.kill-dot{width:12px;height:12px;border-radius:50%;background:#2e9d4f;flex:none;}
+.kill-card.on{border-color:#c0392b;background:rgba(192,57,43,.12);}
+.kill-card.on .kill-dot{background:#c0392b;} .kill-card.on .kill-state{color:#c0392b;}
+.kill-meta{font-size:.78rem;color:var(--ink-soft);margin:0 0 10px;min-height:1.1em;}
+.kill-card:not(.on) .kill-btn{background:#c0392b;border-color:#c0392b;color:#fff;}
+.kill-card.on .kill-btn{background:#2e9d4f;border-color:#2e9d4f;color:#fff;}
+.kill-banner{background:#c0392b;color:#fff;border-radius:14px;padding:14px 18px;margin-bottom:16px;line-height:1.45;}
+.kill-banner ul{margin:6px 0 8px;padding-left:18px;} .kill-banner .btn{background:#fff;color:#c0392b;border-color:#fff;font-weight:700;}
+</style>
 </head>
 <body class="admin-app">
 
@@ -70,8 +85,14 @@ or redistribution is strictly prohibited.
     </div>
     <div class="content">
 
+      <div id="killBanner" class="kill-banner hidden"></div>
+
       <!-- ---------- DASHBOARD ---------- -->
       <section id="view-dashboard">
+        <div class="kill-row">
+          <div class="kill-card" id="kill_live"><div class="label">KILL SWITCH · Live menu + backup site</div><div class="kill-state"><span class="kill-dot"></span><span class="kill-txt">OFF</span></div><div class="kill-meta"></div><button class="btn kill-btn" id="killBtn_live" type="button">Turn ON</button></div>
+          <div class="kill-card" id="kill_dev"><div class="label">KILL SWITCH · Dev copy</div><div class="kill-state"><span class="kill-dot"></span><span class="kill-txt">OFF</span></div><div class="kill-meta"></div><button class="btn kill-btn" id="killBtn_dev" type="button">Turn ON</button></div>
+        </div>
         <div class="stat-grid">
           <div class="stat-card"><div class="label">Categories</div><div class="num" id="statCats">–</div></div>
           <div class="stat-card"><div class="label">Dishes</div><div class="num" id="statDishes">–</div></div>
@@ -685,7 +706,46 @@ async function folderStatus(id){
     return j.capabilities && j.capabilities.canAddChildren === false ? 'readonly' : 'ok';
   }catch(e){ console.error('Folder check failed', id, e); return 'error'; }
 }
-async function persist(showToast=true){
+/* ---- stop switch (v3.1.1): Dashboard cards + banner. Flags live in state.settings.kill = { live:{on,by,at}, dev:{on,by,at} } ---- */
+const KILL_WHO = { live:'the Live menu and the backup site', dev:'the Dev copy' };
+function killOf(w){ const k = ((state && state.settings) || {}).kill; return k && k[w] && typeof k[w] === 'object' ? k[w] : { on:false }; }
+function killWhen(iso){ try{ return new Date(iso).toLocaleString('en-GB', { timeZone:'Asia/Colombo', day:'numeric', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', hour12:true }) + ' (Sri Lanka time)'; }catch(e){ return ''; } }
+function renderKill(){
+  ['live','dev'].forEach(w => {
+    const k = killOf(w), c = document.getElementById('kill_' + w); if (!c) return;
+    c.classList.toggle('on', !!k.on);
+    c.querySelector('.kill-txt').textContent = k.on ? 'ON — guests see "404 – Page not found"' : 'OFF — working normally';
+    c.querySelector('.kill-meta').textContent = k.on ? 'Turned on by ' + (k.by || 'unknown') + (k.at ? ' · ' + killWhen(k.at) : '') : (k.at ? 'Last turned off by ' + (k.by || 'unknown') + ' · ' + killWhen(k.at) : '');
+    document.getElementById('killBtn_' + w).textContent = k.on ? 'Turn OFF (bring the menu back)' : 'Turn ON (stop the menu)';
+  });
+  const b = document.getElementById('killBanner'), on = ['live','dev'].filter(w => killOf(w).on);
+  if (!b) return;
+  if (!on.length){ b.classList.add('hidden'); b.innerHTML = ''; return; }
+  b.classList.remove('hidden');
+  b.innerHTML = '<strong>⚠ The guest menu is STOPPED</strong><ul>' + on.map(w => { const k = killOf(w); return '<li><b>' + esc(w === 'live' ? 'Live menu and backup site' : 'Dev copy') + ':</b> guests see "404 – Page not found" and cannot log in or order. Turned on by ' + esc(k.by || 'unknown') + (k.at ? ' on ' + esc(killWhen(k.at)) : '') + '.</li>'; }).join('') + '</ul>' +
+    '<div><b>To bring it back:</b> open the <b>Dashboard</b>, find the red-bordered <b>KILL SWITCH</b> card, tap <b>Turn OFF</b> and confirm. Guests get the menu again the next time they open or refresh the page. Only signed-in admins can see this message or change the switch.</div>' +
+    '<div style="margin-top:10px;"><button class="btn" type="button" id="killGoDash">Go to Dashboard</button></div>';
+  document.getElementById('killGoDash').onclick = () => { const n = document.querySelector('.navitem[data-view="dashboard"]'); if (n) n.click(); window.scrollTo(0, 0); };
+}
+async function toggleKill(w){
+  const turnOn = !killOf(w).on, name = KILL_WHO[w];
+  const msg = turnOn ? 'Turn the kill switch ON for ' + name + '?\n\nGuests will see "404 – Page not found" and cannot open the menu, log in or order until you turn it OFF again. This admin panel keeps working.'
+                     : 'Turn the kill switch OFF for ' + name + '?\n\nThe menu will work again for guests.';
+  if (!confirm(msg)) return;
+  const before = (state.settings || {}).kill;
+  try{
+    const cur = await downloadJsonFile(CONFIG.MENU_FILE_ID), k = (cur.settings && cur.settings.kill) || {};   // start from the newest saved flags
+    state.settings = state.settings || {};
+    state.settings.kill = { live:k.live || { on:false }, dev:k.dev || { on:false } };
+    state.settings.kill[w] = { on:turnOn, by:userEmail, at:new Date().toISOString() };
+    const ok = await persist(false, true);
+    if (!ok){ state.settings.kill = before; renderKill(); return; }
+    renderKill(); toast(turnOn ? 'Kill switch ON for ' + name + '. Guests now see 404.' : 'Kill switch OFF for ' + name + '. The menu is back.');
+  }catch(e){ state.settings.kill = before; renderKill(); toast('Could not change the kill switch: ' + e.message); }
+}
+document.getElementById('killBtn_live').onclick = () => toggleKill('live');
+document.getElementById('killBtn_dev').onclick = () => toggleKill('dev');
+async function persist(showToast=true, keepKill=false){
   state.meta.updated = new Date().toISOString();
   const problems = saveNotes.splice(0);
   let backedUp = [];
@@ -700,15 +760,22 @@ async function persist(showToast=true){
         problems.push('Backup FAILED — ' + e.message.slice(0,140));
       }
     }
+    // 1b) never overwrite the stop switch with an old copy: adopt the flags currently on Drive (v3.1.1)
+    if (!keepKill){
+      try{ const cur = await downloadJsonFile(CONFIG.MENU_FILE_ID); if (cur.settings && cur.settings.kill){ state.settings = state.settings || {}; state.settings.kill = cur.settings.kill; if (typeof renderKill === 'function') renderKill(); } }
+      catch(e){ console.warn('Could not re-read the stop switch', e); }
+    }
     // 2) save the new menu
     await updateJsonFile(CONFIG.MENU_FILE_ID, state);
     lastSavedJson = JSON.stringify(state);
     if (problems.length) toast('Saved, but: ' + problems.join(' · '));
     else if (showToast) toast(backedUp.length ? 'Saved. Backup created (' + backedUp.join(', ') + ').' : 'Saved.');
     if (backedUp.length) refreshBackupStatus();
+    return true;
   }catch(err){
     console.error(err);
     toast('Save failed: ' + err.message);
+    return false;
   }
 }
 
@@ -769,6 +836,7 @@ function dropzoneHandler(dropEl, inputEl, onFile){
    RENDER — DASHBOARD
    ========================================================================== */
 function renderDashboard(){
+  renderKill();
   document.getElementById('statCats').textContent = state.categories.length;
   document.getElementById('statDishes').textContent = state.dishes.length;
   document.getElementById('statActive').textContent = state.dishes.filter(d=>d.active!==false).length;

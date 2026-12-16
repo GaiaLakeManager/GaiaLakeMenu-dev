@@ -188,7 +188,7 @@ function orderText(o){   // human-readable order + one #GLORDER line the admin p
 }
 const post = async (o, manual) => {                      // manual = do not follow the reply redirect: it resolves as soon as the server has answered
   const c = new AbortController(), t = setTimeout(() => c.abort(), 12000);
-  try{ return await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify(o), signal:c.signal, redirect:manual ? 'manual' : 'follow' }); }
+  try{ return await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify(Object.assign({ env:(CONFIG.ENV_LABEL ? 'dev' : 'live') }, o)), signal:c.signal, redirect:manual ? 'manual' : 'follow' }); }
   finally{ clearTimeout(t); }
 };
 async function send(){
