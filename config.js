@@ -69,6 +69,6 @@ const CONFIG = {
 
   // --- App version & What's New (Claude updates these two lines on every release —
   // admin no longer needs to type a version number anywhere) -----------------
-  APP_VERSION: "3.1.1",
-WHATS_NEW_LATEST: "New Kill switch on the Dashboard: one tap stops the guest menu (guests see 404) and one tap brings it back."
+  APP_VERSION: "3.1.2",
+WHATS_NEW_LATEST: "New Kill switch on the Dashboard: one tap stops the guest menu (guests see 404) and one tap brings it back and no favicon."
 };

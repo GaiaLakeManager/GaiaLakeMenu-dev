@@ -1,5 +1,8 @@
 # Gaia Lake Menu — What's New
 
+## v3.1.2 — 16 Dec 2026
+- **No logo on the 404 page.** The browser-tab icon is now blank until the menu has really loaded, so a guest who sees the 404 page (kill switch ON) sees no Gaia Lake icon. Only `index.html`, `config.js` and `WhatsNew.md` change.
+
 ## v3.1.1 — 16 Dec 2026
 - **Kill switch.** The Dashboard now starts with two **KILL SWITCH** cards: one for the **Live menu and the backup site**, one for the **Dev copy**. Turning one **ON** (confirmation asked) makes that menu show only "404 – Page not found. The page you are looking for could not be found. It may have been moved or removed." Guests cannot see the menu, log in, order or open My orders, and the ordering server refuses them too. This admin panel keeps working.
 - **Admin banner.** While a switch is ON, every admin page shows a red banner with what is stopped, who turned it on and when, and how to revert it (Dashboard, KILL SWITCH card, **Turn OFF**). Only signed-in admins can see or change it.

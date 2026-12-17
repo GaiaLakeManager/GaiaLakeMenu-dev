@@ -20,7 +20,7 @@ or redistribution is strictly prohibited.
 <meta property="og:title" content="Gaia Lake Kandalama — Guest Menu">
 <meta property="og:description" content="View our food and beverage menu and order your meals.">
 <meta property="og:image" content="https://gaialakemanager.github.io/GaiaLakeMenu-dev/welcome.jpg">
-<link rel="icon" type="image/png" href="Favicon.png">
+<link rel="icon" id="siteIcon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAEklEQVR4nGNgGAWjYBSMAggAAAQQAAFVN1rQAAAAAElFTkSuQmCC">   <!-- blank until the menu has loaded (v3.1.2): the logo icon is set by showIcon() -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -118,7 +118,7 @@ function computeOpenStatus(settings){
 
 /* ---------------- render ---------------- */
 function render(data){
-  document.body.classList.remove('pending');
+  document.body.classList.remove('pending'); showIcon();
   window.MENU = data;
   const profile = data.profile || {};
   const settings = data.settings || {};
@@ -267,7 +267,8 @@ function renderCard(d){
   </div>`;
 }
 
-/* ---------------- stop switch (v3.1.1) ---------------- */
+/* ---------------- stop switch ---------------- */
+function showIcon(){ const i = document.getElementById('siteIcon'); if (i) i.href = 'Favicon.png'; }   // logo icon only once the menu is really shown
 function killOn(data){ const k = ((data || {}).settings || {}).kill || {}, f = CONFIG.ENV_LABEL ? k.dev : k.live; return !!(f && f.on); }
 function showNotFound(){
   const dark = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
@@ -282,7 +283,7 @@ setTimeout(() => document.body.classList.remove('pending'), 20000);   // safety:
 /* ---------------- fetch live data ---------------- */
 async function loadMenu(){
   if (!CONFIG.MENU_FILE_ID || CONFIG.GOOGLE_API_KEY.startsWith('PASTE_')){
-    document.body.classList.remove('pending'); document.getElementById('loadingState').innerHTML =
+    document.body.classList.remove('pending'); showIcon(); document.getElementById('loadingState').innerHTML =
       '<div class="empty-state">Menu isn\'t connected yet — an administrator needs to finish setup (config.js).</div>';
     return;
   }
@@ -292,10 +293,11 @@ async function loadMenu(){
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (killOn(data)){ showNotFound(); return; }        // v3.1.1 stop switch
+    showIcon();                                         // not stopped: show the logo icon (also on the login screen)
     glGate(data, () => render(data));          // v3.0: shows the guest login first when login is required
   }catch(err){
     console.error('Failed to load menu:', err);
-    document.body.classList.remove('pending'); document.getElementById('loadingState').innerHTML =
+    document.body.classList.remove('pending'); showIcon(); document.getElementById('loadingState').innerHTML =
       `<div class="empty-state">Couldn't load the menu right now (${esc(err.message)}). Please try again in a moment, or ask a staff member for a printed menu.</div>`;
   }
 }
