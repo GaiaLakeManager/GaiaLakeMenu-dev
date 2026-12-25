@@ -1,5 +1,8 @@
 # Gaia Lake Menu — What's New
 
+## v3.3.2 (25 Dec 2026)
+- Admin stays signed in after a page refresh (up to about 1 hour; Sign Out ends it).
+
 ## v3.3.1 (25 Dec 2026)
 - Telegram alert when a device is blocked or code entry is paused for wrong codes (orders paused already alerts).
 - Guest Codes shows the reason and a coloured Unblock button only while something is blocked.

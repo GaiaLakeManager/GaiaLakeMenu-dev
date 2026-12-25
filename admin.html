@@ -426,6 +426,11 @@ window.onload = () => {
   btn.style.width = '100%';
   btn.onclick = () => tokenClient.requestAccessToken({ prompt: '' });
   document.getElementById('gsiBtnHolder').appendChild(btn);
+  // v3.3.2: stay signed in after a refresh, for as long as Google's token is valid (about 1 hour)
+  try{
+    const s = JSON.parse(sessionStorage.getItem('gl-admin') || 'null');
+    if (s && s.exp > Date.now() + 60000) onTokenResponse({ access_token:s.t }); else sessionStorage.removeItem('gl-admin');
+  }catch(e){}
 };
 
 async function onTokenResponse(resp){
@@ -437,6 +442,7 @@ async function onTokenResponse(resp){
     }).then(r=>r.json());
     userEmail = info.email;
   }catch(e){ userEmail = '(unknown)'; }
+  if (!userEmail || userEmail === '(unknown)'){ try{ sessionStorage.removeItem('gl-admin'); }catch(e){} accessToken = null; toast('Please sign in again.'); return; }
 
   if (CONFIG.ADMIN_EMAILS.length && !CONFIG.ADMIN_EMAILS.includes(userEmail)){
     document.getElementById('signinError').style.display='block';
@@ -445,6 +451,7 @@ async function onTokenResponse(resp){
     return;
   }
 
+  if (resp.expires_in) try{ sessionStorage.setItem('gl-admin', JSON.stringify({ t:accessToken, exp:Date.now() + resp.expires_in * 1000 })); }catch(e){}
   document.getElementById('signinScreen').style.display='none';
   document.getElementById('appShell').style.display='flex';
   document.getElementById('whoAmI').textContent = userEmail;
@@ -452,6 +459,7 @@ async function onTokenResponse(resp){
 }
 
 document.getElementById('signOutBtn').onclick = () => {
+  try{ sessionStorage.removeItem('gl-admin'); }catch(e){}
   if (accessToken) google.accounts.oauth2.revoke(accessToken, ()=>{});
   location.reload();
 };
@@ -468,6 +476,7 @@ async function driveFetch(url, options={}, timeoutMs=20000){
       signal: ctrl.signal,
       headers: { Authorization: 'Bearer ' + accessToken, ...(options.headers||{}) }
     });
+    if (res.status === 401) try{ sessionStorage.removeItem('gl-admin'); }catch(e){}
     if (!res.ok){
       const body = await res.text().catch(()=> '');
       throw new Error(`Drive API ${res.status}: ${body.slice(0,200)}`);
