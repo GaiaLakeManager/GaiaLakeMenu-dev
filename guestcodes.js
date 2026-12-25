@@ -85,6 +85,18 @@ async function gcShare(g, act){
   if (act.startsWith('wa')) window.open('https://wa.me/' + String(g.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(text), '_blank');
   else try{ await navigator.clipboard.writeText(text); toast('Copied'); }catch(e){ prompt('Copy this message:', text); }
 }
+function gcBlockInfo(g){                             // v3.3.1: the reason and Unblock button, only while something is blocked
+  const b = g.blocks || {}, now = Date.now(), since = Date.parse(g.unblockAt || '') || 0;
+  const on = k => b[k] && b[k].at > since && (!b[k].until || b[k].until > now);
+  const t = k => new Date(b[k].until).toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+  const msg = [];
+  if (on('order')) msg.push('Orders paused: more than 3 in 10 minutes');
+  if (on('device')) msg.push('Device blocked: wrong codes, until ' + t('device'));
+  if (on('link')) msg.push('Code entry paused until ' + t('link'));
+  if (!msg.length) return '';
+  const color = on('order') || on('device') ? '#c0392b' : '#d97706';
+  return `<button class="btn btn-sm" data-gc="unblock" data-id="${g.id}" style="background:${color};border-color:${color};color:#fff">Unblock</button> <span style="color:${color};font-weight:600">${msg.join('. ')}</span>`;
+}
 function gcMessage(g){
   const img = (typeof state !== 'undefined' && state.profile && state.profile.waImage) ? state.profile.waImage + '\n\n' : '';   // picture link first, so WhatsApp shows it as the preview
   return img + `Welcome to ${(typeof state !== 'undefined' && state.profile && state.profile.name) || 'Gaia Lake'}! To view our menu and order meals, open ${CONFIG.GUEST_MENU_URL.replace(/index\.html$/, '')} and log in with your name, phone number and this code: ${g.code}\nYour code works until ${GC_CUT} AM on ${g.checkout}.`;
@@ -136,7 +148,7 @@ function gcCard(g){
       <button class="btn btn-sm" data-gc="walink" data-id="${g.id}">WhatsApp link</button>
       <button class="btn btn-sm" data-gc="wacode" data-id="${g.id}">WhatsApp code</button>
       ${g.phone ? `<button class="btn btn-sm" data-gc="copy" data-id="${g.id}">Copy login message</button>` : ''}
-      <button class="btn btn-sm" data-gc="unblock" data-id="${g.id}">Unblock</button>
+      ${gcBlockInfo(g)}
       <button class="btn btn-sm" data-gc="edit" data-id="${g.id}">Edit</button>
       <button class="btn btn-sm" data-gc="regen" data-id="${g.id}">New code</button>
       ${g.device ? `<button class="btn btn-sm" data-gc="unlock" data-id="${g.id}">Clear device lock</button>` : ''}
@@ -198,7 +210,7 @@ function gcWireForm(){
 async function gcAct(act, id){
   const g = GC.data.guests.find(x => x.id === id); if (!g) return;
   if (/^(cp|wa)(link|code)$/.test(act)) return gcShare(g, act);
-  if (act === 'unblock') return gcSave(list => { const x = list.find(r => r.id === id); if (!x) return false; x.unblockAt = new Date().toISOString(); gcLog(x, 'unblocked'); }, 'Unblocked');
+  if (act === 'unblock') return gcSave(list => { const x = list.find(r => r.id === id); if (!x) return false; x.unblockAt = new Date().toISOString(); delete x.blocks; gcLog(x, 'unblocked'); }, 'Unblocked');
   if (act === 'copy'){ try{ await navigator.clipboard.writeText(gcMessage(g)); toast('Message copied'); }catch(e){ prompt('Copy this message:', gcMessage(g)); } }
   else if (act === 'wa'){ window.open('https://wa.me/' + g.phone.replace(/\D/g, '') + '?text=' + encodeURIComponent(gcMessage(g)), '_blank'); }
   else if (act === 'edit'){ GC.edit = Object.assign({}, g); gcRender(); gcEl('gcForm').scrollIntoView({ behavior:'smooth' }); }

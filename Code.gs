@@ -33,9 +33,6 @@ function doPost(e){
     try{
     const folder = DriveApp.getFolderById(P.getProperty('ORDERS_FOLDER_ID'));
     if (folder.getFilesByName(o.id + '.json').hasNext()) return out({ ok:true, id:o.id });   // already received (retry)
-    const cache = CacheService.getScriptCache(), rk = 'rl' + (o.k ? String(o.k).slice(0, 40) : phone), n = Number(cache.get(rk) || 0);
-    if (n >= 5) return reject('Too many orders in a short time — please call us.');
-    cache.put(rk, String(n + 1), 600);
     const menu = JSON.parse(DriveApp.getFileById(P.getProperty('MENU_FILE_ID')).getBlob().getDataAsString());
     const S = menu.settings || {};
     if (S.acceptingOrders === false) return reject('Ordering is paused right now — please call us.');
@@ -109,6 +106,7 @@ function doPost(e){
       date:o.date || '', meal:String(o.meal || ''), time:o.time || '', note:String(o.note || '').slice(0,300), items:items, total:total, planIncluded:planIncluded, bbValue:bbValue, basis:G ? G.basis : '', verified:!!G,
       priceAdjusted:Math.round(Number(o.total) * 100) !== Math.round(total * 100), via:'web', receivedOutsideHours:outsideHours };
     if (G && G.demo) return out({ ok:true, id:o.id, demo:true });             // demo guest (for showing management): fully checked like a real order, but nothing is saved, locked or sent
+    const full = orderLimit(P, G, phone); if (full) return reject(full);     // v3.3.0: only orders that passed every check are counted
     folder.createFile(o.id + '.json', JSON.stringify(rec), 'application/json');
     if (G && !G.demo){ try{ glLinkOrder(P, G, o.id); }catch(e){ Logger.log('Order link failed: ' + e); } }   // v3.1.0: remember this order on the guest record; a link problem never blocks an order
     if (G && !G.demo && !G.device){ try{ G.newPhone = phone; glLockDevice(P, G, glDid(o)); }catch(e){ Logger.log('Device lock failed: ' + e); } }   // the order is already saved; a lock problem never blocks it
@@ -315,6 +313,9 @@ function lkTry(P, rec, did, code){                  // checks the order code; 10
   l.n++; l.t = now; if (l.n >= 24){ l.until = now + 3600000; l.n = 0; l.start = now; }
   const all = P.getProperties(); Object.keys(all).forEach(k => { if (/^l[bk]_/.test(k) && now - JSON.parse(all[k]).t > 172800000) P.deleteProperty(k); });
   P.setProperty(dk, JSON.stringify(x)); P.setProperty(lk, JSON.stringify(l));
+  const linkPaused = l.until > now;
+  if (x.n >= 12) glBlock(P, rec, 'device', x.until);
+  if (linkPaused) glBlock(P, rec, 'link', l.until);
   if (x.n >= 12) return { ok:false, blocked:x.until, error:'This device is now blocked for 24 hours.' };
   return { ok:false, error:'Wrong code. Please ask the person who received it. ' + (x.n >= 9 ? 'Final warning: 3 more wrong tries and' : 'After too many wrong tries,') + ' this device will be blocked for 24 hours and you won\u2019t be able to see the menu.' };
 }
@@ -332,4 +333,34 @@ function linkLogin(o, P){
     if (!owner) g.phone = '';
     return out(a);
   }finally{ lock.releaseLock(); }
+}
+
+/* ---- v3.3.0 order limit: 3 per 10 min per booking, the 4th pauses that booking until admin presses Unblock ---- */
+function orderLimit(P, g, phone){                   // -> '' (accept) or the message for the guest
+  const cache = CacheService.getScriptCache(), key = g ? String(g.id || g.code) : phone, now = Date.now();
+  const since = g ? (Date.parse(g.unblockAt || '') || 0) : 0, pk = 'op_' + key, rk = 'rl_' + key;
+  const msg = 'Ordering is paused for this booking because of too many orders. Please contact Gaia Lake.';
+  if (g){ const at = Number(P.getProperty(pk) || 0); if (at){ if (since > at) P.deleteProperty(pk); else return msg; } }
+  const times = JSON.parse(cache.get(rk) || '[]').filter(t => t > since && now - t < 600000);
+  if (times.length >= (g ? 3 : 5)){
+    if (!g) return 'Too many orders in a short time \u2014 please call us.';
+    P.setProperty(pk, String(now)); glBlock(P, g, 'order', 0);
+    tgSend(P, '\u26D4 Ordering paused for ' + g.name + ' (' + (g.group ? g.groupLabel : g.room) + '): more than 3 orders in 10 minutes. Check the orders, then press Unblock or Revoke in Admin, Guest Codes.');
+    return msg;
+  }
+  times.push(now); cache.put(rk, JSON.stringify(times), 600);
+  return '';
+}
+
+/* ---- v3.3.1 record a block on the guest record (shown in Admin) and alert by Telegram ---- */
+function glBlock(P, g, type, until){
+  const who = g.name + ' (' + (g.group ? g.groupLabel : g.room) + ')';
+  const fmt = t => Utilities.formatDate(new Date(t), 'Asia/Colombo', 'd MMM HH:mm');
+  try{
+    const f = DriveApp.getFileById(P.getProperty('GUESTLOGIN_FILE_ID')), d = JSON.parse(f.getBlob().getDataAsString());
+    const r = (d.guests || []).find(x => x.id === g.id);
+    if (r){ r.blocks = r.blocks || {}; r.blocks[type] = { at:Date.now(), until:until || 0 }; f.setContent(JSON.stringify(d)); }
+  }catch(e){ Logger.log('Block record failed: ' + e); }
+  if (type === 'order') return;                      // orderLimit sends its own alert
+  tgSend(P, '\u26D4 ' + (type === 'device' ? 'A device is blocked for ' : 'Code entry is paused for ') + who + ' until ' + fmt(until) + ': too many wrong order codes. Press Unblock in Admin, Guest Codes, if this is your guest.');
 }

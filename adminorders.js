@@ -254,17 +254,19 @@ async function orBuild(o){                                           // mirrors 
   const errs = [], S = state.settings || {}, slot = { B:S.breakfastTime || '07:30', L:S.lunchTime || '12:30', D:S.dinnerTime || '19:30' };
   if (!/^GL-[A-Z0-9]{6,10}$/.test(o.id || '')) errs.push('Invalid order reference.');
   let name = String(o.name || '').trim(), room = String(o.room || '').trim(), phone = String(o.phone || '').replace(/[\s\-()]/g, '');
-  if (name.length < 2) errs.push('Missing guest name.'); if (!room) errs.push('Missing room.'); if (!/^\+?\d{7,15}$/.test(phone)) errs.push('Invalid phone number.');
+  if (name.length < 2) errs.push('Missing guest name.'); if (!room) errs.push('Missing room.');
   if (!Array.isArray(o.items) || !o.items.length || o.items.length > 40) errs.push('The order has no items.');
   let G = null;                                                      // logged-in guest: confirm the code, name and phone against the private guest file
-  if (o.gc && CONFIG.GUESTLOGIN_FILE_ID){
+  if ((o.gc || o.k) && CONFIG.GUESTLOGIN_FILE_ID){
     try{
       const nm = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), ph = s => String(s || '').replace(/\D/g, '').replace(/^00/, ''), code = String(o.gc).toUpperCase().replace(/[^A-Z0-9]/g, '');
-      const g = ((await downloadJsonFile(CONFIG.GUESTLOGIN_FILE_ID)).guests || []).find(x => String(x.code).toUpperCase() === code);
-      if (g && nm(g.name) === nm(o.name) && ph(g.phone) === ph(o.phone)) G = g;
+      const g = ((await downloadJsonFile(CONFIG.GUESTLOGIN_FILE_ID)).guests || []).find(x => o.k ? x.token === o.k : String(x.code).toUpperCase() === code);
+      const linkOk = g && o.k && (g.device ? g.device === o.did : String(g.code).toUpperCase() === code);     // v3.3.0: order from a personal link
+      if (g && (o.k ? linkOk : nm(g.name) === nm(o.name) && ph(g.phone) === ph(o.phone))) G = g;
     }catch(e){}
   }
-  if (G){ name = G.name; phone = '+' + String(G.phone).replace(/\D/g, '').replace(/^00/, ''); room = G.group ? (G.groupLabel || 'Group') : (G.room || ''); }
+  if (G){ name = G.name; if (G.phone) phone = '+' + String(G.phone).replace(/\D/g, '').replace(/^00/, ''); room = G.group ? (G.groupLabel || 'Group') : (G.room || ''); }
+  if (!/^\+?\d{7,15}$/.test(phone)) errs.push('Invalid phone number.');
   const PLAN = { RO:[], BB:['B'], HB:['B','D'], FB:['B','L','D'] }, cats = state.categories || [], catMeal = {};
   cats.forEach(c => { const m = c.meal !== undefined ? c.meal : (c.bfOnly !== undefined ? (c.bfOnly ? 'B' : '') : (c.bbIncluded ? 'B' : '')); if (m) catMeal[c.id] = m; });
   const bbCats = new Set(cats.filter(c => c.bbIncluded).map(c => c.id)), planIncluded = G ? (PLAN[G.basis] || []).length > 0 : !!o.planIncluded;

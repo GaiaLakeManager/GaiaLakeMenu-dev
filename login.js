@@ -58,6 +58,7 @@ async function glOrderCode(){                       // true = go ahead and send 
       ev.preventDefault(); const code = inp.value.trim().toUpperCase(); if (!code) return;
       const r = await glCall('linkcode', { k:k, code:code });
       if (r.ok){ try{ localStorage.setItem('gl-code:' + k, code); }catch(e){} end(true); return; }
+      if (r.network){ try{ localStorage.setItem('gl-code:' + k, code); }catch(e){} end(true); return; }   // server unreachable: carry on, so the WhatsApp fallback can be used
       if (r.blocked){ end(false); glNotice(r.error); return; }
       err.textContent = r.error; err.style.display = 'block';
     };

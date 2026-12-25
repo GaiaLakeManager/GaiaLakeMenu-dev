@@ -1,9 +1,15 @@
 # Gaia Lake Menu — What's New
 
+## v3.3.1 (25 Dec 2026)
+- Telegram alert when a device is blocked or code entry is paused for wrong codes (orders paused already alerts).
+- Guest Codes shows the reason and a coloured Unblock button only while something is blocked.
+
 ## v3.3.0 (24 Dec 2026)
 - Personal guest link: no login screen; the order code is asked only for the first order.
 - One device per booking (single and group). Phone number is now optional.
 - Wrong codes: 10-minute pauses, then a 24-hour block on that device; admin can Unblock.
+- Order limit: a 4th order within 10 minutes pauses that booking and sends a Telegram alert.
+- WhatsApp fallback orders from a personal link are recognised in admin.
 - Includes the v3.2.0 order-the-day-before setting (leave Off until wanted).
 
 ## v3.2.0 — 17 Dec 2026
