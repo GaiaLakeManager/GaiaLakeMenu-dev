@@ -8,7 +8,10 @@ const nowHM = () => new Date().toLocaleTimeString('en-GB', { timeZone:'Asia/Colo
 function tomorrow(){ const d = new Date(today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); }
 function hours(){ const s = (menuData().settings || {}); return { open:s.kitchenOpen || '06:00', close:s.kitchenClose || '22:00', cutoff:s.sameDayCutoff || '19:00', last:s.lastDining || '21:00' }; }
 const pastCutoff = () => nowHM() >= hours().cutoff;
-const minDate = () => { const b = pastCutoff() ? tomorrow() : today(); return GUEST && GUEST.checkin > b ? GUEST.checkin : b; };   // login mode: not before check-in          // earliest dining date a guest may still pick
+const advOn = () => !!(menuData().settings || {}).advanceOn, advCut = () => (menuData().settings || {}).advanceCutoff || '20:00';   // v3.2.0: orders must be placed by advCut() the day before
+function dayPlus(n){ const d = new Date(today() + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+const advMsg = d => `Orders must be placed by ${to12h(advCut())} the day before. Please choose ${fmtDate(d)} or a later date.`;
+const minDate = () => { const b = advOn() ? (nowHM() >= advCut() ? dayPlus(2) : dayPlus(1)) : (pastCutoff() ? tomorrow() : today()); return GUEST && GUEST.checkin > b ? GUEST.checkin : b; };   // login mode: not before check-in          // earliest dining date a guest may still pick
 const maxDate = () => GUEST ? GUEST.checkout : '';   // login mode: up to check-out
 function kitchenOpenNow(){ const h = hours(), n = nowHM(); return h.open <= h.close ? (n >= h.open && n < h.close) : (n >= h.open || n < h.close); }
 const dishBy = c => (menuData().dishes || []).find(d => Number(d.code) === Number(c));
@@ -84,7 +87,8 @@ function grab(){
 function notices(){
   const h = hours(); let n = '';
   if (GUEST && GUEST.group) n += `<div class="o-note">Displaying your ordering for the whole group — group selection policy applies.</div>`;
-  if (askWhen() && pastCutoff() && !(GUEST && GUEST.checkin > today())) n += `<div class="o-note">Same-day orders are closed for today (after ${to12h(h.cutoff)}). Please choose tomorrow or a later date.</div>`;
+  if (advOn() && askWhen()) n += `<div class="o-note">Orders must be placed by ${to12h(advCut())} the day before. The earliest date you can choose now is ${fmtDate(minDate())}.</div>`;
+  else if (askWhen() && pastCutoff() && !(GUEST && GUEST.checkin > today())) n += `<div class="o-note">Same-day orders are closed for today (after ${to12h(h.cutoff)}). Please choose tomorrow or a later date.</div>`;
   if (!kitchenOpenNow()) n += `<div class="o-note">The kitchen is closed right now. Your order will still be sent and seen when we open at ${to12h(h.open)}.</div>`;
   return n;
 }
@@ -126,7 +130,7 @@ function showForm(err){
     (!GUEST && cartHasBB() ? `<label class="bb-box${f.bb ? ' on' : ''}" style="display:flex;flex-wrap:nowrap;align-items:center;gap:10px;margin:8px 0 4px;cursor:pointer;opacity:${f.bb ? 1 : .55};"><input type="checkbox" id="fBB" ${f.bb ? 'checked' : ''} style="display:inline-block;width:20px;height:20px;min-height:0;margin:0;padding:0;flex:0 0 20px;"><span style="flex:1 1 auto;min-width:0;font-size:.82rem;line-height:1.35;">On Bed &amp; Breakfast — this breakfast is included in my room rate.</span></label>${f.bb ? `<div class="hint">If this isn't correct, your order will be billed at the full price.</div>` : ''}` : '') +
     `<div class="o-total"><span>Total</span><b>${totalTxt()}</b></div>` + whenBlock() +
     (err ? `<div class="o-err" id="oErr">${esc(err)}</div>` : '') + `<label>Your name<input id="fName" autocomplete="name"${GUEST ? ' readonly' : ''} value="${esc(f.name || '')}"></label>
-    <div class="o-grid"><label>${esc(GUEST && GUEST.group ? 'Group' : unitLbl())}${GUEST ? `<input id="fRoom" value="${esc(f.room || '')}" readonly>` : roomIn}</label><label>Phone<input id="fPhone" type="tel" autocomplete="tel"${GUEST ? ' readonly' : ''} value="${esc(f.phone || '')}"></label></div>
+    <div class="o-grid"><label>${esc(GUEST && GUEST.group ? 'Group' : unitLbl())}${GUEST ? `<input id="fRoom" value="${esc(f.room || '')}" readonly>` : roomIn}</label><label>Phone<input id="fPhone" type="tel" autocomplete="tel"${GUEST && (GUEST.phone || GUEST.hasPhone || !GUEST.link) ? ' readonly' : ''}${GUEST && GUEST.hasPhone && !GUEST.phone ? ' placeholder="On file"' : ''} value="${esc(f.phone || '')}"></label></div>
     <label>Note (optional)<textarea id="fNote">${esc(f.note || '')}</textarea></label>
     <input class="hp" id="fWeb" tabindex="-1" autocomplete="off" aria-hidden="true" value="${esc(f.web || '')}">
     <div class="o-btns"><button class="btn-ghost danger" id="oCancel">Cancel order</button><button class="btn-ghost" id="oClose">Go back</button><button class="btn-main" id="oReview">Review order</button></div>`;
@@ -137,12 +141,12 @@ function check(){
   if (!OS.cart.size) return 'Please add at least one item.';
   if ((f.name || '').trim().length < 2) return 'Please enter your name.';
   if (!(f.room || '').trim()) return `Please select your ${unitLbl().toLowerCase()}.`;
-  if (!/^\+?\d{7,15}$/.test(ph)) return 'Please enter a valid phone number (digits only; add the country code if outside Sri Lanka).';
+  if (!(GUEST && GUEST.hasPhone && !ph) && !/^\+?\d{7,15}$/.test(ph)) return 'Please enter a valid phone number (digits only; add the country code if outside Sri Lanka).';
   if (askWhen()) for (const l of lines()){
     const w = when(l);
     if (!w.d) return 'Please choose a dining date.';
     if (w.d < today()) return 'The dining date cannot be in the past.';
-    if (w.d < minDateFor(l.c)) return w.d === today() && slotPassedToday(l.c) ? `Today\u2019s ${MEALS[fixedMeal(l.c)]} time (${to12h(mealTime(fixedMeal(l.c)))}) has passed. Please choose tomorrow or a later date.` : GUEST && GUEST.checkin > today() ? `Please choose a date from your check-in date (${fmtDate(GUEST.checkin)}).` : `Same-day orders are closed for today (after ${to12h(h.cutoff)}). Please choose tomorrow or a later date.`;
+    if (w.d < minDateFor(l.c)) return advOn() ? advMsg(minDateFor(l.c)) : w.d === today() && slotPassedToday(l.c) ? `Today\u2019s ${MEALS[fixedMeal(l.c)]} time (${to12h(mealTime(fixedMeal(l.c)))}) has passed. Please choose tomorrow or a later date.` : GUEST && GUEST.checkin > today() ? `Please choose a date from your check-in date (${fmtDate(GUEST.checkin)}).` : `Same-day orders are closed for today (after ${to12h(h.cutoff)}). Please choose tomorrow or a later date.`;
     if (GUEST){
       if (w.d < GUEST.checkin) return `Please choose a date from your check-in date (${fmtDate(GUEST.checkin)}).`;
       if (w.d > GUEST.checkout) return `Orders can only be placed up to your check-out date (${fmtDate(GUEST.checkout)}).`;
@@ -176,7 +180,7 @@ function showReview(){
 function payload(){
   const f = OS.f, ask = askWhen(); OS.id = OS.id || 'GL-' + Array.from({ length:6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join('');
   return { v:2, id:OS.id, amend:OS.amend || undefined, name:f.name.trim(), room:f.room.trim(), phone:f.phone.replace(/[\s\-()]/g, ''), date:ask ? (f.date || minDate()) : '', meal:ask ? (f.meal || '') : '', time:ask ? (f.time || '') : '',
-    note:(f.note || '').trim() || undefined, total:total(), planIncluded:!!f.bb, gc:GUEST ? (glSaved() || {}).code : undefined, did:GUEST ? glDevice() : undefined, website:f.web || '',
+    note:(f.note || '').trim() || undefined, total:total(), planIncluded:!!f.bb, gc:GUEST ? (glSaved() || {}).code : undefined, did:GUEST ? glDevice() : undefined, k:GUEST && GUEST.link ? glKey() : undefined, website:f.web || '',
     items:lines().map(l => { const w = when(l); return { c:Number(l.c), s:l.s || undefined, q:l.q, d:w.d || undefined, m:w.m || undefined, t:w.t || undefined }; }) };
 }
 function orderText(o){   // human-readable order + one #GLORDER line the admin paste box can read
@@ -192,6 +196,7 @@ const post = async (o, manual) => {                      // manual = do not foll
   finally{ clearTimeout(t); }
 };
 async function send(){
+  if (GUEST && !(await glOrderCode())) return;
   const o = payload(), b = $('oSend'); b.disabled = true; b.textContent = 'Sending…';
   const slow = setTimeout(() => { if (b.isConnected) b.textContent = 'Still sending — please wait…'; }, 6000);
   const sent = (unconfirmed, demo) => { OS.lastId = o.id; OS.id = null; OS.done = true; clearSavedCart(); showDone(o.id, unconfirmed, demo); };
@@ -299,7 +304,7 @@ document.addEventListener('click', e => {                                 // v3.
 
 /* v3.0.7 — stop Chrome's pull-to-refresh from reloading the page, and keep the cart on the phone so a reload never loses it. */
 (function(){ const s = document.createElement('style'); s.textContent = 'html,body{overscroll-behavior-y:contain}#orderModal,.o-modal{overscroll-behavior:contain}'; document.head.appendChild(s); })();
-const cartKey = () => 'gl-cart:' + (GUEST ? ((glSaved() || {}).code || 'guest') : 'open');
+const cartKey = () => 'gl-cart:' + (GUEST ? ((glSaved() || {}).k || (glSaved() || {}).code || 'guest') : 'open');
 function clearSavedCart(){ try{ localStorage.removeItem(cartKey()); }catch(e){} }
 function saveCart(){
   if (!OS.restored || OS.done) return;                                     // not before the restore has run; not while a sent order is shown

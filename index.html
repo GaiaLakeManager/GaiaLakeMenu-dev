@@ -52,7 +52,7 @@ or redistribution is strictly prohibited.
       <ul>
         <li><strong>Rise &amp; Shine Inclusions:</strong> Complimentary morning Ceylon tea or coffee and seasonal fresh fruits are included for all breakfast orders.</li>
         <li><strong>Junior Guest Privileges:</strong> 50% off main meal rates (Breakfast/Lunch/Dinner) for all children under 12 years.</li>
-        <li><strong>Pre-order Basis:</strong> All meals are prepared fresh to order. Guests are kindly requested to place their food orders in advance.</li>
+        <li><strong>Pre-order Basis:</strong> All meals are prepared fresh to order. Guests are kindly requested to place their food orders in advance.<span id="advPolicy"></span></li>
         <li><strong>Group Selection Policy:</strong> To maintain optimal kitchen efficiency and prompt service, groups are kindly requested to select one common category / meal option per group for each meal sitting.</li>
       </ul>
     </div>
@@ -123,6 +123,7 @@ function render(data){
   const profile = data.profile || {};
   const settings = data.settings || {};
   ORDERING = !!CONFIG.ORDER_SCRIPT_URL && settings.acceptingOrders !== false;
+  const advEl = document.getElementById('advPolicy'); if (advEl) advEl.textContent = settings.advanceOn ? ' Orders must be placed by ' + to12h(settings.advanceCutoff || '20:00') + ' the day before.' : '';
   const theme = settings.theme || CONFIG.DEFAULT_THEME;
   root.style.setProperty('--brand-1', theme.primary || CONFIG.DEFAULT_THEME.primary);
   root.style.setProperty('--brand-2', theme.secondary || CONFIG.DEFAULT_THEME.secondary);

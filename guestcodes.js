@@ -76,6 +76,15 @@ async function gcSave(mutate, okMsg){                         // re-reads the fi
 }
 const gcLog = (g, type, extra) => { (g.history = g.history || []).push(Object.assign({ type:type, date:new Date().toISOString(), by:userEmail }, extra || {})); };
 
+const gcToken = () => [...crypto.getRandomValues(new Uint8Array(20))].map(x => x.toString(16).padStart(2, '0')).join('');
+const gcLinkMsg = g => `Welcome to Gaia Lake! Here is your menu: ${CONFIG.GUEST_MENU_URL.replace(/index\.html$/, '')}#k=${g.token}\nShare it with your group to choose your meals together.`;
+const gcCodeMsg = g => `Your order code: ${g.code}\nPlease keep it private and do not share it until you have placed your first order. Only the phone used for that order can order afterwards.`;
+async function gcShare(g, act){
+  if (!g.token){ const t = gcToken(); if (!await gcSave(list => { const x = list.find(r => r.id === g.id); if (!x) return false; x.token = x.token || t; g.token = x.token; }, 'Link created')) return; }
+  const text = /link/.test(act) ? gcLinkMsg(g) : gcCodeMsg(g);
+  if (act.startsWith('wa')) window.open('https://wa.me/' + String(g.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(text), '_blank');
+  else try{ await navigator.clipboard.writeText(text); toast('Copied'); }catch(e){ prompt('Copy this message:', text); }
+}
 function gcMessage(g){
   const img = (typeof state !== 'undefined' && state.profile && state.profile.waImage) ? state.profile.waImage + '\n\n' : '';   // picture link first, so WhatsApp shows it as the preview
   return img + `Welcome to ${(typeof state !== 'undefined' && state.profile && state.profile.name) || 'Gaia Lake'}! To view our menu and order meals, open ${CONFIG.GUEST_MENU_URL.replace(/index\.html$/, '')} and log in with your name, phone number and this code: ${g.code}\nYour code works until ${GC_CUT} AM on ${g.checkout}.`;
@@ -122,8 +131,12 @@ function gcCard(g){
       <div><strong>${esc(g.name)}</strong>${g.demo ? ' <span class="hint" style="font-weight:800;color:#8a6d00;">DEMO</span>' : ''} <span class="hint">${esc(g.phone)}</span><br><span class="hint">${where} · ${GC_PLAN[g.basis] || esc(g.basis)} · ${esc(g.checkin || '—')} → ${esc(g.checkout)}</span></div>
       <div style="text-align:right;"><code style="font-size:1.2rem;letter-spacing:.2em;font-weight:800;">${esc(g.code)}</code><br><span style="font-size:.78rem;font-weight:800;color:${col};">${st}</span>${g.device ? ' <span class="hint">· device locked</span>' : ''}</div></div>
     <div class="btn-row" style="margin-top:10px;flex-wrap:wrap;">
-      <button class="btn btn-sm" data-gc="copy" data-id="${g.id}">Copy message</button>
-      <button class="btn btn-sm" data-gc="wa" data-id="${g.id}">WhatsApp</button>
+      <button class="btn btn-sm" data-gc="cplink" data-id="${g.id}">Copy link</button>
+      <button class="btn btn-sm" data-gc="cpcode" data-id="${g.id}">Copy code</button>
+      <button class="btn btn-sm" data-gc="walink" data-id="${g.id}">WhatsApp link</button>
+      <button class="btn btn-sm" data-gc="wacode" data-id="${g.id}">WhatsApp code</button>
+      ${g.phone ? `<button class="btn btn-sm" data-gc="copy" data-id="${g.id}">Copy login message</button>` : ''}
+      <button class="btn btn-sm" data-gc="unblock" data-id="${g.id}">Unblock</button>
       <button class="btn btn-sm" data-gc="edit" data-id="${g.id}">Edit</button>
       <button class="btn btn-sm" data-gc="regen" data-id="${g.id}">New code</button>
       ${g.device ? `<button class="btn btn-sm" data-gc="unlock" data-id="${g.id}">Clear device lock</button>` : ''}
@@ -137,7 +150,7 @@ function gcForm(e){
   const rooms = ((state.settings || {}).rooms || []), isNew = !e.id;
   return `<div class="panel-box" id="gcForm"><h3>${isNew ? 'Add guest' : 'Edit guest'}</h3>
     <div class="field-row"><div class="field"><label>Guest name</label><input id="gfName" value="${esc(e.name || '')}"></div>
-      <div class="field"><label>Phone (with country code)</label><input id="gfPhone" placeholder="+94771234567" value="${esc(e.phone || '')}"></div></div>
+      <div class="field"><label>Phone (optional, with country code)</label><input id="gfPhone" placeholder="+94771234567" value="${esc(e.phone || '')}"></div></div>
     <div class="field-row"><div class="field"><label>Check-in date</label><input type="date" id="gfIn" value="${esc(e.checkin || '')}"></div>
       <div class="field"><label>Check-out date</label><input type="date" id="gfOut" value="${esc(e.checkout || '')}"></div></div>
     <div class="field-row"><div class="field"><label>Booking basis</label><select id="gfBasis">${Object.keys(GC_PLAN).map(k => `<option value="${k}" ${e.basis === k ? 'selected' : ''}>${k} — ${GC_PLAN[k]}</option>`).join('')}</select></div>
@@ -163,7 +176,7 @@ function gcWireForm(){
     d.demo = gcEl('gfDemo').checked; const custom = d.demo ? gcEl('gfCode').value.trim().toUpperCase() : '';
     if (custom && !/^[A-Z0-9]{4,8}$/.test(custom)) return err('The demo login code must be 4 to 8 letters or numbers.');
     if (d.name.length < 2 || d.name.length > 60) return err('Please enter the guest name.');
-    if (!d.phone) return err('Phone must include the country code, e.g. +94771234567 (8 to 15 digits).');
+    if (!d.phone && gcEl('gfPhone').value.trim()) return err('Phone must include the country code, e.g. +94771234567 (8 to 15 digits).');
     if (!d.checkin || !d.checkout) return err('Please set the check-in and check-out dates.');
     if (d.checkout < d.checkin) return err('Check-out cannot be before check-in.');
     if (!e.id && d.checkout < gcToday()) return err('Check-out date is already in the past.');
@@ -176,14 +189,16 @@ function gcWireForm(){
         if (custom && custom !== String(g.code).toUpperCase()){ if (gcTaken(list).has(custom)){ toast('That login code is already used.'); return false; } const old = g.code; g.code = custom; delete g.device; gcLog(g, 'code changed', { old:old, new:custom }); }
         else if (wasDemo && !d.demo){ const old = g.code; g.code = gcCode(gcTaken(list)); gcLog(g, 'code changed', { old:old, new:g.code }); } }   // no longer a demo guest: back to a random code
       else { if (custom && gcTaken(list).has(custom)){ toast('That login code is already used.'); return false; }
-        const g = Object.assign({ id:uid(), code:custom || gcCode(gcTaken(list)), created:new Date().toISOString(), revoked:false, history:[] }, d); gcLog(g, 'created'); list.push(g); made = g.code; }
+        const g = Object.assign({ id:uid(), code:custom || gcCode(gcTaken(list)), token:gcToken(), created:new Date().toISOString(), revoked:false, history:[] }, d); gcLog(g, 'created'); list.push(g); made = g.code; }
     }, e.id ? 'Guest updated' : 'Saved');
-    if (ok && made) alert('Guest code: ' + made + '\n\nUse "Copy message" or "WhatsApp" on the guest card to send it.'); else if (!ok && gcEl('gfSave')) gcEl('gfSave').disabled = false;
+    if (ok && made) alert('Guest code: ' + made + '\n\nUse the link and code buttons on the guest card to send them.'); else if (!ok && gcEl('gfSave')) gcEl('gfSave').disabled = false;
   };
 }
 
 async function gcAct(act, id){
   const g = GC.data.guests.find(x => x.id === id); if (!g) return;
+  if (/^(cp|wa)(link|code)$/.test(act)) return gcShare(g, act);
+  if (act === 'unblock') return gcSave(list => { const x = list.find(r => r.id === id); if (!x) return false; x.unblockAt = new Date().toISOString(); gcLog(x, 'unblocked'); }, 'Unblocked');
   if (act === 'copy'){ try{ await navigator.clipboard.writeText(gcMessage(g)); toast('Message copied'); }catch(e){ prompt('Copy this message:', gcMessage(g)); } }
   else if (act === 'wa'){ window.open('https://wa.me/' + g.phone.replace(/\D/g, '') + '?text=' + encodeURIComponent(gcMessage(g)), '_blank'); }
   else if (act === 'edit'){ GC.edit = Object.assign({}, g); gcRender(); gcEl('gcForm').scrollIntoView({ behavior:'smooth' }); }

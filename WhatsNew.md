@@ -1,5 +1,15 @@
 # Gaia Lake Menu — What's New
 
+## v3.3.0 (24 Dec 2026)
+- Personal guest link: no login screen; the order code is asked only for the first order.
+- One device per booking (single and group). Phone number is now optional.
+- Wrong codes: 10-minute pauses, then a 24-hour block on that device; admin can Unblock.
+- Includes the v3.2.0 order-the-day-before setting (leave Off until wanted).
+
+## v3.2.0 — 17 Dec 2026
+- **Order the day before.** New setting in Admin > Settings: **Orders must be placed the day before**, with a **Day-before order cut-off** (suggested 8:00 PM). When it is On, a guest can order for tomorrow only until the cut-off, and after it only from the day after tomorrow. This applies to every dish and drink (kitchen buys fresh, nothing is kept in stock). The guest page shows the rule in the order window and in the ordering notes, and the ordering server enforces it. When it is Off, the old same-day cutoff works as before.
+- Turn it On **after** all files and the new `Code.gs` are uploaded. Staff can still add an urgent order by hand with "Paste an order".
+
 ## v3.1.2 — 16 Dec 2026
 - **No logo on the 404 page.** The browser-tab icon is now blank until the menu has really loaded, so a guest who sees the 404 page (kill switch ON) sees no Gaia Lake icon. Only `index.html`, `config.js` and `WhatsNew.md` change.
 

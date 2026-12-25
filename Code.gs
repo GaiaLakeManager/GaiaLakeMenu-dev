@@ -19,38 +19,45 @@ function doPost(e){
     const P = PropertiesService.getScriptProperties(), o = JSON.parse(e.postData.contents);
     if (killFlags(P)[o.env === 'dev' ? 'dev' : 'live']) return out({ ok:false, reject:true, killed:true, error:'404 – Page not found. The page you are looking for could not be found. It may have been moved or removed.' });   // v3.1.1 stop switch
     if (o.action === 'myorders') return myOrders(o, P);                    // v3.1.0 guest order history
+    if (o.k && (o.action === 'check' || o.action === 'linkcode')) return linkLogin(o, P);   // v3.3.0 personal link
     if (o.action === 'login' || o.action === 'check') return guestLogin(o, P);   // v3.0 guest login (separate from ordering)
     if (o.website) return out({ ok:true, id:o.id });                       // hidden trap field filled = bot; pretend success
     if (!/^GL-[A-Z0-9]{6,10}$/.test(o.id || '')) return reject('Invalid order reference.');
     let name = String(o.name||'').trim(), room = String(o.room||'').trim(), phone = String(o.phone||'').replace(/[\s\-()]/g,'');
     if (name.length < 2 || name.length > 60) return reject('Please enter your name.');
     if (room.length < 1 || room.length > 40 || /[<>]/.test(room)) return reject('Please choose where you are staying.');
-    if (!/^\+?\d{7,15}$/.test(phone)) return reject('Please enter a valid phone number.');
+    if (!o.k && !/^\+?\d{7,15}$/.test(phone)) return reject('Please enter a valid phone number.');
     if (!Array.isArray(o.items) || !o.items.length || o.items.length > 40) return reject('The order is empty.');
     const lock = LockService.getScriptLock(); lock.waitLock(25000);       // a retry waits here until the first attempt has saved the order
     let rec;
     try{
     const folder = DriveApp.getFolderById(P.getProperty('ORDERS_FOLDER_ID'));
     if (folder.getFilesByName(o.id + '.json').hasNext()) return out({ ok:true, id:o.id });   // already received (retry)
-    const cache = CacheService.getScriptCache(), rk = 'rl' + phone, n = Number(cache.get(rk) || 0);
+    const cache = CacheService.getScriptCache(), rk = 'rl' + (o.k ? String(o.k).slice(0, 40) : phone), n = Number(cache.get(rk) || 0);
     if (n >= 5) return reject('Too many orders in a short time — please call us.');
     cache.put(rk, String(n + 1), 600);
     const menu = JSON.parse(DriveApp.getFileById(P.getProperty('MENU_FILE_ID')).getBlob().getDataAsString());
     const S = menu.settings || {};
     if (S.acceptingOrders === false) return reject('Ordering is paused right now — please call us.');
     let G = null;                                                          // login mode — the guest's own booking record is the source of truth
-    if (S.requireGuestLogin === true){
-      const f = glFind(P, String(o.gc || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), glName(o.name), glPhone(o.phone));
-      if (!f || !f.match) return reject('Your login is no longer valid. Please log in again.');
-      const st = glState(f.rec); if (st !== 'ok') return reject(st === 'expired' ? 'Your login code has expired.' : 'Your login code is no longer active.');
-      G = f.rec;
-      if (G.group && !G.demo){ const did = glDid(o); if (did.length < 8) return reject('Your browser could not be identified. Please turn off private browsing and log in again.'); if (G.device && G.device !== did) return reject(GL_DEVICE); }
-      name = G.name; phone = '+' + glPhone(G.phone); room = G.group ? (G.groupLabel || 'Group') : (G.room || '');
+    if (S.requireGuestLogin === true || o.k){
+      let rec;
+      if (o.k){ rec = lkFind(P, o.k); if (!rec) return reject('This link is not valid. Please contact Gaia Lake.'); }
+      else { const f = glFind(P, String(o.gc || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), glName(o.name), glPhone(o.phone));
+        if (!f || !f.match || !glPhone(o.phone)) return reject('Your login is no longer valid. Please log in again.'); rec = f.rec; }
+      const st = glState(rec); if (st !== 'ok') return reject(st === 'expired' ? 'Your login code has expired.' : 'Your login code is no longer active.');
+      G = rec;
+      const did = glDid(o);
+      if (!G.demo){ if (did.length < 8) return reject('Your browser could not be identified. Please turn off private browsing and try again.'); if (G.device && G.device !== did) return reject(GL_DEVICE); }
+      if (o.k && (G.demo || !G.device)){ const t = lkTry(P, G, did, o.gc); if (!t.ok) return reject(t.error); }
+      name = G.name; if (glPhone(G.phone)) phone = '+' + glPhone(G.phone); room = G.group ? (G.groupLabel || 'Group') : (G.room || '');
+      if (!/^\+?\d{7,15}$/.test(phone)) return reject('Please enter a valid phone number.');
     }
     const nowSL = Utilities.formatDate(new Date(), 'Asia/Colombo', 'HH:mm'), today = Utilities.formatDate(new Date(), 'Asia/Colombo', 'yyyy-MM-dd');
     const ask = true, slot = { B:S.breakfastTime || '07:30', L:S.lunchTime || '12:30', D:S.dinnerTime || '19:30' };
     const cutoff = S.sameDayCutoff || '19:00', openT = S.kitchenOpen || '06:00', lastT = S.lastDining || '21:00';
-    const minDate = nowSL >= cutoff ? Utilities.formatDate(new Date(Date.now() + 86400000), 'Asia/Colombo', 'yyyy-MM-dd') : today;
+    const dayN = n => Utilities.formatDate(new Date(Date.now() + n * 86400000), 'Asia/Colombo', 'yyyy-MM-dd'), advOn = !!S.advanceOn, advCut = S.advanceCutoff || '20:00';
+    const minDate = advOn ? (nowSL >= advCut ? dayN(2) : dayN(1)) : (nowSL >= cutoff ? dayN(1) : today);      // v3.2.0: advanceOn = orders must be placed by advCut the day before
     const dt = /^\d{4}-\d{2}-\d{2}$/, tm = /^\d{2}:\d{2}$/;
     const bbCats = new Set((menu.categories || []).filter(c => c.bbIncluded).map(c => c.id));
     const isGroup = G ? !!G.group : (S.groupLabels || []).some(g => String(g).trim().toLowerCase() === room.toLowerCase()), sitting = {}, MNAME = { B:'Breakfast', L:'Lunch', D:'Dinner' };   // group orders: one item per Breakfast/Lunch/Dinner sitting
@@ -74,7 +81,7 @@ function doPost(e){
         if (['B','L','D','T'].indexOf(meal) < 0) return reject('Please choose Breakfast, Lunch, Dinner or a specific time.');
         time = meal === 'T' ? (it.t || o.time) : slot[meal];                // Specific time = the guest's clock time; otherwise the meal's reference time
         if (!dt.test(date || '') || !tm.test(time || '') || date < today) return reject('Please check the dining date and time.');
-        if (date < minDate) return reject('Same-day orders are closed for today. Please choose tomorrow or a later date.');
+        if (date < minDate) return reject(advOn ? 'Orders must be placed by ' + advCut + ' the day before. Please choose ' + minDate + ' or a later date.' : 'Same-day orders are closed for today. Please choose tomorrow or a later date.');
         if (catMeal[d.categoryId] && date === today && nowSL >= slot[catMeal[d.categoryId]]) return reject('Today\u2019s ' + MNAME[catMeal[d.categoryId]] + ' time (' + slot[catMeal[d.categoryId]] + ') has passed. Please choose tomorrow or a later date.');
         if (meal === 'T' && (time < openT || time > lastT)) return reject('A specific time must be between ' + openT + ' and ' + lastT + '. For any other time, please add a note.');
         if (meal === 'T' && date === today && time < nowSL) return reject('That time has already passed today. Please choose a later time or another date.');
@@ -104,7 +111,7 @@ function doPost(e){
     if (G && G.demo) return out({ ok:true, id:o.id, demo:true });             // demo guest (for showing management): fully checked like a real order, but nothing is saved, locked or sent
     folder.createFile(o.id + '.json', JSON.stringify(rec), 'application/json');
     if (G && !G.demo){ try{ glLinkOrder(P, G, o.id); }catch(e){ Logger.log('Order link failed: ' + e); } }   // v3.1.0: remember this order on the guest record; a link problem never blocks an order
-    if (G && G.group && !G.device){ try{ glLockDevice(P, G, glDid(o)); }catch(e){ Logger.log('Device lock failed: ' + e); } }   // the order is already saved; a lock problem never blocks it
+    if (G && !G.demo && !G.device){ try{ G.newPhone = phone; glLockDevice(P, G, glDid(o)); }catch(e){ Logger.log('Device lock failed: ' + e); } }   // the order is already saved; a lock problem never blocks it
     }finally{ lock.releaseLock(); }                                        // released before the slow email/Telegram calls
     notify(rec, P);
     return out({ ok:true, id:o.id });
@@ -128,12 +135,13 @@ function notify(r, P){
 const GL_PLAN = { RO:[], BB:['B'], HB:['B','D'], FB:['B','L','D'] };   // meals included in each booking basis
 const GL_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', GL_CUTOFF = '09:00', GL_GLOBAL_MAX = 20;
 const GL_BAD = 'Name, phone number or code doesn\u2019t match our records.', GL_CONTACT = 'Too many failed attempts. Please contact Gaia Lake management for a new code.';
-const GL_DEVICE = 'This group code is already in use on another device. One device places the order for the whole group. Please contact Gaia Lake staff for help.';
+const GL_DEVICE = 'Orders for this booking are placed from another device. Please ask the manager to clear the device lock.';
 function glDid(o){ return String(o.did || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40); }          // random id of the guest's browser (sent by the page)
 function glLockDevice(P, g, did){                                          // group codes: remember the device that placed the first order (admin can clear it in Guest Codes)
   const f = DriveApp.getFileById(P.getProperty('GUESTLOGIN_FILE_ID')), data = JSON.parse(f.getBlob().getDataAsString());   // re-read just before writing so admin edits are kept
   const r = (data.guests || []).find(x => (g.id && x.id === g.id) || (!g.id && String(x.code).toUpperCase() === String(g.code).toUpperCase()));
   if (!r || r.device) return;
+  if (!glPhone(r.phone) && g.newPhone) r.phone = g.newPhone;
   r.device = did; r.deviceAt = new Date().toISOString();
   (r.history = r.history || []).push({ type:'device locked', date:new Date().toISOString(), by:'first order' });
   f.setContent(JSON.stringify(data));
@@ -160,7 +168,7 @@ function guestLogin(o, P){
     const cache = CacheService.getScriptCache(), fk = 'glf_' + (code || 'x'), now = Date.now();
     const found = glFind(P, code, nm, ph);
     if (!found) return out({ ok:false, error:'Guest login is not set up yet.' });
-    if (!quiet){
+    if (!(quiet && found.match)){                                          // v3.3.0: a wrong re-check now counts too
       if (cache.get('glp')) return out({ ok:false, error:'Login is busy right now. Please try again in about 10 minutes, or contact Gaia Lake management.' });
       const did = String(o.did || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 40), dk = 'gldv_' + did, blank = '{"n":0,"stage":1,"until":0}';
       const dv = did.length >= 8 ? JSON.parse(cache.get(dk) || blank) : null;            // per-device counter (any code); the code has its own counter too
@@ -181,12 +189,12 @@ function guestLogin(o, P){
         return out({ ok:false, error:msg });
       }
       cache.remove(fk); if (dv) cache.remove(dk);
-    } else if (!found.match) return out({ ok:false, reason:'invalid', error:GL_BAD });
+    }
     const s = glState(found.rec);
     if (s === 'expired') return out({ ok:false, reason:'expired', error:'This code has expired (valid until ' + GL_CUTOFF + ' on the check-out date).' });
     if (s === 'revoked') return out({ ok:false, reason:'revoked', error:'This code is no longer active. Please contact reception for a new code.' });
     const ans = glAnswer(found.rec);
-    if (found.rec.group && !found.rec.demo && found.rec.device && glDid(o) !== found.rec.device) ans.guest.viewOnly = true;   // locked group code on another device: may log in and browse, but cannot order
+    if (!found.rec.demo && found.rec.device && glDid(o) !== found.rec.device) ans.guest.viewOnly = true;   // locked group code on another device: may log in and browse, but cannot order
     return out(ans);
   }finally{ lock.releaseLock(); }
 }
@@ -221,6 +229,8 @@ function ordEnd(S, s){                                                     // ti
 function myOrders(o, P){                                                   // re-verifies name + phone + code, then returns only this guest's own orders (guest-visible fields only)
   const code = String(o.code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), nm = glName(o.name), ph = glPhone(o.phone);
   let rec;
+  if (o.k){ rec = lkFind(P, o.k); if (!rec || glState(rec) !== 'ok') return out({ ok:false, error:'This link is no longer active.' }); }
+  else {
   const lock = LockService.getScriptLock(); lock.waitLock(10000);
   try{
     const cache = CacheService.getScriptCache();
@@ -235,6 +245,7 @@ function myOrders(o, P){                                                   // re
     const s = glState(found.rec); if (s !== 'ok') return out({ ok:false, reason:s, error:'This code is no longer active.' });
     rec = found.rec;
   }finally{ lock.releaseLock(); }
+  }
   if (rec.demo) return out({ ok:true, orders:[] });
   const folder = DriveApp.getFolderById(P.getProperty('ORDERS_FOLDER_ID')), recs = [];
   (rec.orders || []).slice(-30).forEach(id => { try{ const it = folder.getFilesByName(id + '.json'); if (it.hasNext()) recs.push(JSON.parse(it.next().getBlob().getDataAsString())); }catch(e){} });
@@ -279,4 +290,46 @@ function setupOverdueTrigger(){                                            // ON
   ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'checkOverdue') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('checkOverdue').timeBased().everyMinutes(15).create();
   Logger.log('Overdue reminder is on: checks every 15 minutes.');
+}
+
+/* ---- v3.3.0 personal guest link ---- */
+function lkFind(P, k){
+  const id = P.getProperty('GUESTLOGIN_FILE_ID'); k = String(k || ''); if (!id || k.length < 32) return null;
+  return ((JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString()).guests) || []).find(g => g.token === k) || null;
+}
+function lkState(P, key, rec){                      // a stored counter, cleared by admin's Unblock
+  let x = JSON.parse(P.getProperty(key) || 'null'); const now = Date.now();
+  if (!x || Date.parse(rec.unblockAt || '') > x.t || (now - x.t > 86400000 && now > x.until) || (x.n >= 12 && key.indexOf('lb_') === 0 && now > x.until)) x = { n:0, t:now, start:now, until:0 };
+  return x;
+}
+function lkTry(P, rec, did, code){                  // checks the order code; 10-min pauses at 3/6/9 wrong, 24 h block at 12
+  const now = Date.now(), dk = 'lb_' + did, lk = 'lk_' + rec.id, x = lkState(P, dk, rec), l = lkState(P, lk, rec);
+  if (x.n >= 12) return { ok:false, blocked:x.until, error:'This device is blocked for 24 hours after too many wrong codes.' };
+  if (l.until > now) return { ok:false, error:'Code entry is paused for this link. Please try again in ' + Math.ceil((l.until - now) / 60000) + ' minutes.' };
+  if (x.until > now) return { ok:false, error:'Too many wrong tries. Please try again in ' + Math.ceil((x.until - now) / 60000) + ' minutes.' };
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!code) return { ok:false, error:'Please enter your order code.' };
+  if (code === String(rec.code).toUpperCase()){ P.deleteProperty(dk); return { ok:true }; }
+  x.n++; x.t = now; if (x.n >= 12) x.until = now + 86400000; else if (x.n % 3 === 0) x.until = now + 600000;
+  if (now - l.start > 86400000){ l.n = 0; l.start = now; }
+  l.n++; l.t = now; if (l.n >= 24){ l.until = now + 3600000; l.n = 0; l.start = now; }
+  const all = P.getProperties(); Object.keys(all).forEach(k => { if (/^l[bk]_/.test(k) && now - JSON.parse(all[k]).t > 172800000) P.deleteProperty(k); });
+  P.setProperty(dk, JSON.stringify(x)); P.setProperty(lk, JSON.stringify(l));
+  if (x.n >= 12) return { ok:false, blocked:x.until, error:'This device is now blocked for 24 hours.' };
+  return { ok:false, error:'Wrong code. Please ask the person who received it. ' + (x.n >= 9 ? 'Final warning: 3 more wrong tries and' : 'After too many wrong tries,') + ' this device will be blocked for 24 hours and you won\u2019t be able to see the menu.' };
+}
+function linkLogin(o, P){
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try{
+    const rec = lkFind(P, o.k);
+    if (!rec) return out({ ok:false, error:'This link is not valid. Please contact Gaia Lake.' });
+    const s = glState(rec); if (s !== 'ok') return out({ ok:false, reason:s, error:'This link is no longer active. Please contact Gaia Lake.' });
+    const did = glDid(o), owner = !rec.demo && !!rec.device && rec.device === did;
+    if (did.length >= 8 && !owner){ const x = lkState(P, 'lb_' + did, rec); if (x.n >= 12) return out({ ok:false, blocked:x.until, error:'This device is blocked for 24 hours after too many wrong codes.' }); }
+    if (o.action === 'linkcode') return out(did.length < 8 ? { ok:false, error:'Please turn off private browsing and try again.' } : lkTry(P, rec, did, o.code));
+    const a = glAnswer(rec), g = a.guest;
+    g.link = true; g.hasPhone = !!glPhone(rec.phone); g.viewOnly = !rec.demo && !!rec.device && !owner; g.needCode = !owner && !g.viewOnly;
+    if (!owner) g.phone = '';
+    return out(a);
+  }finally{ lock.releaseLock(); }
 }

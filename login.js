@@ -34,7 +34,36 @@ const GL_KEY = 'gl-guest-session';
 })();
 
 const glRequired = data => (CONFIG.GUEST_LOGIN_FORCE === true || (data.settings || {}).requireGuestLogin === true) && !!CONFIG.ORDER_SCRIPT_URL;
-const glSaved = () => { try{ const s = JSON.parse(localStorage.getItem(GL_KEY) || 'null'); return s && s.name && s.phone && s.code ? s : null; }catch(e){ return null; } };
+function glKey(){                                   // v3.3.0: key from the personal link, remembered for reloads
+  const m = location.hash.match(/k=([A-Za-z0-9]{32,})/);
+  try{ if (m) localStorage.setItem('gl-link', m[1]); return m ? m[1] : (localStorage.getItem('gl-link') || ''); }catch(e){ return m ? m[1] : ''; }
+}
+const glLinkCode = () => { try{ return localStorage.getItem('gl-code:' + glKey()) || ''; }catch(e){ return ''; } };
+function glNotice(text){
+  const b = document.createElement('div'); b.className = 'gl-login';
+  b.innerHTML = '<div class="gl-box"><h1>Gaia Lake</h1><div class="gl-err"></div></div>'; b.querySelector('.gl-err').textContent = text || 'Please contact Gaia Lake.';
+  document.body.appendChild(b);
+}
+async function glOrderCode(){                       // true = go ahead and send the order
+  if (!GUEST || !GUEST.link || !GUEST.needCode) return true;
+  const k = glKey(), saved = glLinkCode();
+  if (saved){ const r = await glCall('linkcode', { k:k, code:saved }); if (r.ok || r.network) return true; try{ localStorage.removeItem('gl-code:' + k); }catch(e){} }
+  return new Promise(done => {
+    const b = document.createElement('div'); b.className = 'gl-login';
+    b.innerHTML = '<form class="gl-box" autocomplete="off"><h1>Order code</h1><p class="gl-sub">Enter the code to place your order.</p><input id="glCode" maxlength="8" autocapitalize="characters" spellcheck="false"><div class="gl-err" style="display:none"></div><button type="submit">Confirm</button><button type="button" style="background:#777">Cancel</button></form>';
+    document.body.appendChild(b);
+    const inp = b.querySelector('input'), err = b.querySelector('.gl-err'), end = v => { b.remove(); done(v); };
+    b.querySelector('[type=button]').onclick = () => end(false);
+    b.querySelector('form').onsubmit = async ev => {
+      ev.preventDefault(); const code = inp.value.trim().toUpperCase(); if (!code) return;
+      const r = await glCall('linkcode', { k:k, code:code });
+      if (r.ok){ try{ localStorage.setItem('gl-code:' + k, code); }catch(e){} end(true); return; }
+      if (r.blocked){ end(false); glNotice(r.error); return; }
+      err.textContent = r.error; err.style.display = 'block';
+    };
+  });
+}
+const glSaved = () => { if (GUEST && GUEST.link) return { k:glKey(), name:'', phone:'', code:glLinkCode() }; try{ const s = JSON.parse(localStorage.getItem(GL_KEY) || 'null'); return s && s.name && s.phone && s.code ? s : null; }catch(e){ return null; } };
 const glClear = () => { try{ localStorage.removeItem(GL_KEY); }catch(e){} };
 
 function glDevice(){                                // random id of this browser, used only to slow down guessing
@@ -43,7 +72,7 @@ function glDevice(){                                // random id of this browser
 async function glCall(action, d){                   // -> { ok, guest | error, reason }
   const c = new AbortController(), t = setTimeout(() => c.abort(), 20000);
   try{
-    const r = await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:action, name:d.name, phone:d.phone, code:d.code, did:glDevice(), env:(CONFIG.ENV_LABEL ? 'dev' : 'live') }), signal:c.signal });
+    const r = await fetch(CONFIG.ORDER_SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:action, name:d.name, phone:d.phone, code:d.code, k:d.k, did:glDevice(), env:(CONFIG.ENV_LABEL ? 'dev' : 'live') }), signal:c.signal });
     const j = await r.json(); if (j && j.killed && typeof showNotFound === 'function') showNotFound();
     return j;
   }catch(e){ return { ok:false, network:true, error:'Couldn\u2019t reach the server. Please check your connection and try again.' }; }
@@ -56,10 +85,10 @@ function glBar(){                                   // small "signed in" strip u
   const plan = { RO:'Room Only', BB:'Bed & Breakfast', HB:'Half Board', FB:'Full Board' }[GUEST.basis] || '';
   const where = GUEST.group ? (GUEST.groupLabel || 'Group') : (GUEST.room || '');
   const d = document.createElement('div'); d.className = 'gl-bar'; d.id = 'glBar';
-  d.innerHTML = `<span>👤 <strong>${esc(GUEST.name)}</strong>${GUEST.demo ? ' <span class="tag" style="background:#ffd54f;color:#4a3b00;">DEMO</span>' : ''}${where ? ' · ' + esc(where) : ''}${plan ? ' · ' + plan : ''}</span><button type="button" id="glMy">My orders</button><button type="button" id="glOut">Log out</button>${GUEST.demo ? '<span style="flex-basis:100%;text-align:center;font-weight:600;">Demo guest — you can try everything, but orders are not sent to the kitchen.</span>' : ''}${GUEST.viewOnly ? '<span style="flex-basis:100%;text-align:center;font-weight:600;">Group orders are submitted through one primary device. Feel free to browse here and pass your choices to your group leader.</span>' : ''}`;
+  d.innerHTML = `<span>👤 <strong>${esc(GUEST.name)}</strong>${GUEST.demo ? ' <span class="tag" style="background:#ffd54f;color:#4a3b00;">DEMO</span>' : ''}${where ? ' · ' + esc(where) : ''}${plan ? ' · ' + plan : ''}</span><button type="button" id="glMy">My orders</button>${GUEST.link ? '' : '<button type="button" id="glOut">Log out</button>'}${GUEST.demo ? '<span style="flex-basis:100%;text-align:center;font-weight:600;">Demo guest — you can try everything, but orders are not sent to the kitchen.</span>' : ''}${GUEST.viewOnly ? '<span style="flex-basis:100%;text-align:center;font-weight:600;">Orders are submitted through one primary device. Feel free to browse here and pass your choices to your group leader.</span>' : ''}`;
   const title = document.querySelector('.menu-title'); if (title && title.parentNode) title.parentNode.insertBefore(d, title);
   document.getElementById('glMy').onclick = glMyOrders;
-  document.getElementById('glOut').onclick = () => { glClear(); location.reload(); };
+  const bye = document.getElementById('glOut'); if (bye) bye.onclick = () => { glClear(); location.reload(); };
 }
 
 function glForm(data, go, msg){
@@ -93,6 +122,13 @@ function glForm(data, go, msg){
 }
 
 async function glGate(data, go){                    // called by index.html with the loaded menu
+  const k = glKey();
+  if (k && CONFIG.ORDER_SCRIPT_URL){
+    const r = await glCall('check', { k:k });
+    if (r.ok){ GUEST = r.guest; glBar(); go(); return; }
+    if (r.blocked || r.network || location.hash.indexOf('k=') > -1){ glNotice(r.error); return; }
+    try{ localStorage.removeItem('gl-link'); }catch(e){}
+  }
   if (!glRequired(data)){ go(); return; }
   const s = glSaved();
   if (s){                                           // quiet re-check of a stored session

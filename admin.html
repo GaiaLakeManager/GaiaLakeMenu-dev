@@ -176,6 +176,10 @@ or redistribution is strictly prohibited.
             <div class="field"><label>Latest dining time guests can pick</label><input type="time" id="lastDining"></div>
           </div>
           <div class="field-row">
+            <div class="field"><label><input type="checkbox" id="advanceOn" style="width:auto;margin-right:6px;"> Orders must be placed the day before</label><div class="hint">On: a guest can only choose dates from tomorrow (before the cut-off) or from the day after tomorrow (after it). The same-day cutoff above is then not used. Off: the same-day cutoff above applies.</div></div>
+            <div class="field"><label>Day-before order cut-off</label><input type="time" id="advanceCutoff"></div>
+          </div>
+          <div class="field-row">
             <div class="field"><label>Breakfast starts (serving time)</label><input type="time" id="mealBreakfast"></div>
             <div class="field"><label>Breakfast ends (staff reminder)</label><input type="time" id="endBreakfast"></div>
           </div>
@@ -388,7 +392,7 @@ let logoPendingBlob = null, bannerPendingBlob = null;
 const DEFAULT_STATE = () => ({
   meta:{ updated:new Date().toISOString() },
   profile:{ name:"Gaia Lake - Kandalama", phone:"", city:"", country:"" },
-  settings:{ acceptingOrders:true, kitchenOpen:"06:00", kitchenClose:"22:00", sameDayCutoff:"19:00", lastDining:"21:00", groupLabels:[],
+  settings:{ acceptingOrders:true, kitchenOpen:"06:00", kitchenClose:"22:00", sameDayCutoff:"19:00", lastDining:"21:00", advanceOn:false, advanceCutoff:"20:00", groupLabels:[],
              theme:{ primary: CONFIG.DEFAULT_THEME.primary, secondary: CONFIG.DEFAULT_THEME.secondary } },
   categories:[], dishes:[], tags:["Popular","Chef's Special","Spicy"]
 });
@@ -1155,6 +1159,8 @@ function renderSettings(){
   document.getElementById('kitchenClose').value = state.settings.kitchenClose || '23:00';
   document.getElementById('sameDayCutoff').value = state.settings.sameDayCutoff || '19:00';
   document.getElementById('lastDining').value = state.settings.lastDining || '21:00';
+  document.getElementById('advanceOn').checked = !!state.settings.advanceOn;
+  document.getElementById('advanceCutoff').value = state.settings.advanceCutoff || '20:00';
   document.getElementById('unitLabel').value = state.settings.unitLabel || 'Room';
   document.getElementById('mealBreakfast').value = state.settings.breakfastTime || '07:30';
   document.getElementById('mealLunch').value = state.settings.lunchTime || '12:30';
@@ -1239,6 +1245,8 @@ document.getElementById('saveSettingsBtn').onclick = async () => {
   state.settings.kitchenClose = document.getElementById('kitchenClose').value;
   state.settings.sameDayCutoff = document.getElementById('sameDayCutoff').value;
   state.settings.lastDining = document.getElementById('lastDining').value;
+  state.settings.advanceOn = document.getElementById('advanceOn').checked;
+  state.settings.advanceCutoff = document.getElementById('advanceCutoff').value || '20:00';
   state.settings.unitLabel = document.getElementById('unitLabel').value.trim() || 'Room';
   state.settings.breakfastTime = document.getElementById('mealBreakfast').value || '07:30';
   state.settings.lunchTime = document.getElementById('mealLunch').value || '12:30';
